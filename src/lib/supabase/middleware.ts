@@ -38,12 +38,16 @@ export async function updateSession(request: NextRequest) {
     path.startsWith('/brochure/') ||
     path === '/demo' ||
     path.startsWith('/demo/') ||
-    // Safaricom's STK Push callback for KEJA's own bill: server-to-server, so there is no user session.
-    // The route authenticates the call with an unguessable per-payment token (see the route and
-    // platform_apply_mpesa_callback). The per-organisation tenant-payment webhooks are deliberately NOT
-    // listed: they accept any caller who knows an organisation's id, so they stay behind login until
-    // they have a secret of their own.
-    path.startsWith('/api/webhooks/platform-mpesa/')
+    // Server-to-server payment callbacks (Safaricom / banks): there is no user session on these, so each
+    // route authenticates its own caller with a secret in the URL, checked before anything is read or
+    // recorded — platform-billing: an unguessable per-payment token; c2b and bank: the organisation's
+    // private webhook secret (/{orgId}/{secret}, see lib/webhookAuth.ts). Paths avoid "mpesa"/"safaricom"
+    // because Daraja rejects callback URLs containing them.
+    path.startsWith('/api/webhooks/platform-billing/') ||
+    path.startsWith('/api/webhooks/c2b/') ||
+    path.startsWith('/api/webhooks/bank/') ||
+    // Daily job that sends billing notifications; the route itself requires the CRON_SECRET bearer token.
+    path === '/api/cron/billing-notifications'
 
   if (!user && !isPublicRoute) {
     const url = request.nextUrl.clone()

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/service'
+import { verifyOrgWebhookSecret, webhookNotFound, webhookNotConfigured } from '@/lib/webhookAuth'
 import {
   recordPaymentAndSendReceipt,
   findTenantByPhone,
@@ -12,12 +13,16 @@ import {
  * Co-op's API, etc. all differ in payload and auth. This expects a minimal
  * generic body until a specific bank integration is chosen:
  *   { "transactionId": "...", "amount": 1000, "phone": "2547..." }
+ * The URL is /api/webhooks/bank/{orgId}/{secret}: {secret} is the organisation's private
+ * webhook secret (Settings → Payment Gateways); a wrong or missing one gets a 404.
  * Swap the parsing below for the real bank's callback shape (and add its
  * signature/auth verification) once you know which bank you're integrating.
  */
-export async function POST(request: NextRequest, { params }: { params: Promise<{ orgId: string }> }) {
-  const { orgId } = await params
+export async function POST(request: NextRequest, { params }: { params: Promise<{ orgId: string; secret: string }> }) {
+  const { orgId, secret } = await params
+  if (!process.env.SUPABASE_SERVICE_ROLE_KEY) return webhookNotConfigured('bank')
   const supabase = createServiceClient()
+  if (!(await verifyOrgWebhookSecret(supabase, orgId, secret))) return webhookNotFound()
 
   const body = await request.json().catch(() => null)
   const transactionId = body?.transactionId ? String(body.transactionId) : null

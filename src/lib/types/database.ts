@@ -1016,6 +1016,32 @@ export type Database = {
           },
         ]
       }
+      org_webhook_secrets: {
+        Row: {
+          org_id: string
+          rotated_at: string
+          secret: string
+        }
+        Insert: {
+          org_id: string
+          rotated_at?: string
+          secret?: string
+        }
+        Update: {
+          org_id?: string
+          rotated_at?: string
+          secret?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "org_webhook_secrets_org_id_fkey"
+            columns: ["org_id"]
+            isOneToOne: true
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       organizations: {
         Row: {
           billing_exempt: boolean
@@ -1292,6 +1318,54 @@ export type Database = {
           },
         ]
       }
+      platform_admin_actions: {
+        Row: {
+          action: string
+          actor: string | null
+          actor_email: string | null
+          created_at: string
+          details: Json | null
+          id: number
+          target: string | null
+        }
+        Insert: {
+          action: string
+          actor?: string | null
+          actor_email?: string | null
+          created_at?: string
+          details?: Json | null
+          id?: never
+          target?: string | null
+        }
+        Update: {
+          action?: string
+          actor?: string | null
+          actor_email?: string | null
+          created_at?: string
+          details?: Json | null
+          id?: never
+          target?: string | null
+        }
+        Relationships: []
+      }
+      platform_admins: {
+        Row: {
+          added_at: string
+          added_by: string | null
+          user_id: string
+        }
+        Insert: {
+          added_at?: string
+          added_by?: string | null
+          user_id: string
+        }
+        Update: {
+          added_at?: string
+          added_by?: string | null
+          user_id?: string
+        }
+        Relationships: []
+      }
       platform_billing_settings: {
         Row: {
           billing_starts_on: string
@@ -1371,6 +1445,60 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "platform_invoices_org_id_fkey"
+            columns: ["org_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      platform_notifications: {
+        Row: {
+          attempts: number
+          claimed_at: string | null
+          created_at: string
+          id: string
+          invoice_id: string
+          kind: string
+          last_error: string | null
+          org_id: string
+          sent_at: string | null
+          status: string
+        }
+        Insert: {
+          attempts?: number
+          claimed_at?: string | null
+          created_at?: string
+          id?: string
+          invoice_id: string
+          kind: string
+          last_error?: string | null
+          org_id: string
+          sent_at?: string | null
+          status?: string
+        }
+        Update: {
+          attempts?: number
+          claimed_at?: string | null
+          created_at?: string
+          id?: string
+          invoice_id?: string
+          kind?: string
+          last_error?: string | null
+          org_id?: string
+          sent_at?: string | null
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "platform_notifications_invoice_id_fkey"
+            columns: ["invoice_id"]
+            isOneToOne: false
+            referencedRelation: "platform_invoices"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "platform_notifications_org_id_fkey"
             columns: ["org_id"]
             isOneToOne: false
             referencedRelation: "organizations"
@@ -2015,6 +2143,59 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      _log_admin_action: {
+        Args: { p_action: string; p_details?: Json; p_target: string }
+        Returns: undefined
+      }
+      _require_platform_admin: { Args: never; Returns: undefined }
+      admin_add_admin: { Args: { p_email: string }; Returns: undefined }
+      admin_billing_overview: { Args: never; Returns: Json }
+      admin_extend_due_date: {
+        Args: { p_invoice_id: string; p_new_due: string }
+        Returns: undefined
+      }
+      admin_generate_invoices: {
+        Args: { p_period_start: string }
+        Returns: number
+      }
+      admin_list_actions: { Args: { p_limit?: number }; Returns: Json }
+      admin_list_admins: { Args: never; Returns: Json }
+      admin_list_invoices: {
+        Args: { p_limit?: number; p_offset?: number; p_status?: string }
+        Returns: Json
+      }
+      admin_list_notifications: {
+        Args: { p_limit?: number; p_status?: string }
+        Returns: Json
+      }
+      admin_list_organizations: {
+        Args: { p_limit?: number; p_offset?: number }
+        Returns: Json
+      }
+      admin_mark_invoice_paid: {
+        Args: { p_invoice_id: string; p_note?: string; p_reference: string }
+        Returns: undefined
+      }
+      admin_remove_admin: { Args: { p_user_id: string }; Returns: undefined }
+      admin_retry_notification: { Args: { p_id: string }; Returns: undefined }
+      admin_set_billing_exempt: {
+        Args: { p_exempt: boolean; p_org_id: string }
+        Returns: undefined
+      }
+      admin_update_billing_settings: {
+        Args: {
+          p_billing_starts_on: string
+          p_due_days: number
+          p_manager_rate: number
+          p_owner_rate: number
+          p_suspend_after_days: number
+        }
+        Returns: undefined
+      }
+      admin_void_invoice: {
+        Args: { p_invoice_id: string; p_note?: string }
+        Returns: undefined
+      }
       create_organization: {
         Args: {
           org_kind: Database["public"]["Enums"]["org_type"]
@@ -2037,6 +2218,7 @@ export type Database = {
         Returns: boolean
       }
       is_org_member: { Args: { target_org_id: string }; Returns: boolean }
+      is_platform_admin: { Args: never; Returns: boolean }
       org_is_suspended: { Args: { p_org_id: string }; Returns: boolean }
       platform_apply_mpesa_callback: {
         Args: { p_payload: Json; p_token: string }
@@ -2063,8 +2245,17 @@ export type Database = {
         }
         Returns: Json
       }
+      platform_claim_notifications: {
+        Args: { p_limit?: number }
+        Returns: Json
+      }
+      platform_enqueue_notifications: { Args: never; Returns: number }
       platform_fail_attempt: {
         Args: { p_attempt_id: string; p_desc: string }
+        Returns: undefined
+      }
+      platform_mark_notification: {
+        Args: { p_error?: string; p_id: string; p_status: string }
         Returns: undefined
       }
       post_commission_reconciliation_entry: {
@@ -2111,6 +2302,7 @@ export type Database = {
         Args: { p_memo: string; p_source_id: string; p_source_type: string }
         Returns: undefined
       }
+      rotate_org_webhook_secret: { Args: { p_org_id: string }; Returns: string }
       seed_default_accounts: {
         Args: {
           p_org_id: string

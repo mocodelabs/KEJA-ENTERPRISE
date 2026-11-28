@@ -6,6 +6,7 @@ import { SettingsTabs } from '@/components/settings/settings-tabs'
 import { PaymentGatewayForm } from '@/components/settings/payment-gateway-form'
 import { PaymentGatewayList } from '@/components/settings/payment-gateway-list'
 import { CopyableCode } from '@/components/settings/copyable-code'
+import { RotateSecretButton } from '@/components/settings/rotate-secret-button'
 import { summarizeGatewayConfig } from '@/lib/paymentProviders'
 import type { Enums } from '@/lib/types/database'
 
@@ -22,6 +23,13 @@ export default async function PaymentGatewaySettingsPage() {
   const host = headersList.get('host') ?? 'your-app-domain.com'
   const proto = headersList.get('x-forwarded-proto') ?? (host.startsWith('localhost') ? 'http' : 'https')
   const origin = `${proto}://${host}`
+  // Only owners/admins can read the secret (row-level security), so everyone else just sees a notice.
+  const { data: webhookSecret } = await supabase
+    .from('org_webhook_secrets')
+    .select('secret')
+    .eq('org_id', active.org_id)
+    .maybeSingle()
+  const webhookBase = webhookSecret ? `${origin}/api/webhooks` : null
   const hasMpesaGateway = (gateways ?? []).some((g) => g.provider === 'mpesa_paybill' || g.provider === 'mpesa_till')
   const hasBankGateway = (gateways ?? []).some((g) => g.provider === 'bank_account')
 
@@ -74,24 +82,39 @@ export default async function PaymentGatewaySettingsPage() {
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
-          <div className="flex flex-col gap-1.5">
-            <p className="text-sm font-medium text-slate-700">M-Pesa (Paybill / Till) confirmation URL</p>
-            <CopyableCode value={`${origin}/api/webhooks/mpesa/${active.org_id}`} />
-            <p className="text-xs text-slate-400">
-              {hasMpesaGateway
-                ? 'Register this as your C2B Confirmation URL in the Daraja API portal.'
-                : 'Configure an M-Pesa Paybill or Till above first — this URL only accepts payments once one is active.'}
+          {webhookBase ? (
+            <>
+              <div className="flex flex-col gap-1.5">
+                <p className="text-sm font-medium text-slate-700">M-Pesa (Paybill / Till) confirmation URL</p>
+                <CopyableCode value={`${webhookBase}/c2b/${active.org_id}/${webhookSecret!.secret}`} />
+                <p className="text-xs text-slate-400">
+                  {hasMpesaGateway
+                    ? 'Register this as your C2B Confirmation URL in the Daraja API portal.'
+                    : 'Configure an M-Pesa Paybill or Till above first — this URL only accepts payments once one is active.'}
+                </p>
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <p className="text-sm font-medium text-slate-700">Bank payment notification URL</p>
+                <CopyableCode value={`${webhookBase}/bank/${active.org_id}/${webhookSecret!.secret}`} />
+                <p className="text-xs text-slate-400">
+                  {hasBankGateway
+                    ? "Generic endpoint — adapt it to your bank's actual callback format before going live (see the code comment in src/app/api/webhooks/bank/[orgId]/[secret]/route.ts)."
+                    : 'Configure a bank account above first — this URL only accepts payments once one is active.'}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-amber-50 p-3 text-xs text-amber-900">
+                <p className="max-w-xl">
+                  These URLs contain your organisation&apos;s private secret — it&apos;s what stops anyone else from posting fake
+                  payments to your account, so keep them private. If one leaks, regenerate the secret and re-register the new URLs.
+                </p>
+                <RotateSecretButton />
+              </div>
+            </>
+          ) : (
+            <p className="text-sm text-slate-500">
+              Only owners and admins can see the automatic-payment URLs, because they contain a private secret.
             </p>
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <p className="text-sm font-medium text-slate-700">Bank payment notification URL</p>
-            <CopyableCode value={`${origin}/api/webhooks/bank/${active.org_id}`} />
-            <p className="text-xs text-slate-400">
-              {hasBankGateway
-                ? "Generic endpoint — adapt it to your bank's actual callback format before going live (see the code comment in src/app/api/webhooks/bank/[orgId]/route.ts)."
-                : 'Configure a bank account above first — this URL only accepts payments once one is active.'}
-            </p>
-          </div>
+          )}
         </CardContent>
       </Card>
     </div>

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/service'
+import { verifyOrgWebhookSecret, webhookNotFound, webhookNotConfigured } from '@/lib/webhookAuth'
 import {
   recordPaymentAndSendReceipt,
   findTenantByPhone,
@@ -8,8 +9,11 @@ import {
 
 /**
  * Safaricom Daraja C2B "Confirmation" webhook — register this exact URL
- * (https://<your-domain>/api/webhooks/mpesa/{orgId}) via the C2B Register
- * URL API once you have live Daraja credentials:
+ * (https://<your-domain>/api/webhooks/c2b/{orgId}/{secret}) via the C2B Register
+ * URL API once you have live Daraja credentials. The {secret} segment is the
+ * organisation's private webhook secret (Settings → Payment Gateways); a wrong or
+ * missing secret gets a 404 before anything is read or recorded. Note Daraja rejects
+ * callback URLs containing words like "mpesa" or "safaricom", hence the neutral path.
  * https://developer.safaricom.co.ke/APIs/CustomerToBusinessRegisterURL
  *
  * Safaricom always POSTs this shape to the confirmation URL:
@@ -34,9 +38,11 @@ import {
  * for matching yet — wire that in once tenants are given a stable account
  * reference (e.g. their unit number) to quote.
  */
-export async function POST(request: NextRequest, { params }: { params: Promise<{ orgId: string }> }) {
-  const { orgId } = await params
+export async function POST(request: NextRequest, { params }: { params: Promise<{ orgId: string; secret: string }> }) {
+  const { orgId, secret } = await params
+  if (!process.env.SUPABASE_SERVICE_ROLE_KEY) return webhookNotConfigured('c2b')
   const supabase = createServiceClient()
+  if (!(await verifyOrgWebhookSecret(supabase, orgId, secret))) return webhookNotFound()
 
   const body = await request.json().catch(() => null)
   const transId = body?.TransID ? String(body.TransID) : null

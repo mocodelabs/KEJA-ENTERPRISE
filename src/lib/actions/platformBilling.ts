@@ -67,7 +67,7 @@ export async function payPlatformInvoice(_prev: PayInvoiceState, formData: FormD
       amount: Number(attempt.amount),
       accountReference: attempt.invoice_no,
       description: 'KEJA bill',
-      callbackUrl: `${await requestOrigin()}/api/webhooks/platform-mpesa/${attempt.token}`,
+      callbackUrl: `${await requestOrigin()}/api/webhooks/platform-billing/${attempt.token}`,
     })
     await service.rpc('platform_attach_checkout', {
       p_attempt_id: attempt.attempt_id,

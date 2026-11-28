@@ -19,7 +19,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (!payload) return NextResponse.json({ ResultCode: 0, ResultDesc: 'Accepted' })
 
   if (!process.env.SUPABASE_SERVICE_ROLE_KEY) {
-    console.error('[platform-mpesa] SUPABASE_SERVICE_ROLE_KEY is not set; cannot record payment callback')
+    console.error('[platform-billing] SUPABASE_SERVICE_ROLE_KEY is not set; cannot record payment callback')
     return NextResponse.json({ ResultCode: 1, ResultDesc: 'Server not configured' }, { status: 500 })
   }
 
@@ -28,8 +28,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     p_token: token,
     p_payload: payload as never,
   })
-  if (error) console.error('[platform-mpesa] failed to apply callback:', error.message)
-  else if (data !== 'ok' && data !== 'duplicate') console.warn('[platform-mpesa] callback not applied:', data)
+  if (error) console.error('[platform-billing] failed to apply callback:', error.message)
+  else if (data !== 'ok' && data !== 'duplicate') console.warn('[platform-billing] callback not applied:', data)
 
   return NextResponse.json({ ResultCode: 0, ResultDesc: 'Accepted' })
 }
