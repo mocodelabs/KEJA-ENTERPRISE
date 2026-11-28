@@ -49,6 +49,129 @@ export type Database = {
           },
         ]
       }
+      c2b_registrations: {
+        Row: {
+          api_version: string
+          created_at: string
+          created_by: string | null
+          environment: string
+          id: string
+          message: string | null
+          org_id: string
+          origin: string | null
+          shortcode: string
+          status: string
+        }
+        Insert: {
+          api_version: string
+          created_at?: string
+          created_by?: string | null
+          environment: string
+          id?: string
+          message?: string | null
+          org_id: string
+          origin?: string | null
+          shortcode: string
+          status: string
+        }
+        Update: {
+          api_version?: string
+          created_at?: string
+          created_by?: string | null
+          environment?: string
+          id?: string
+          message?: string | null
+          org_id?: string
+          origin?: string | null
+          shortcode?: string
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "c2b_registrations_org_id_fkey"
+            columns: ["org_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      c2b_transactions: {
+        Row: {
+          amount: number
+          bill_ref: string | null
+          created_at: string
+          id: string
+          match_method: string | null
+          msisdn: string | null
+          org_id: string
+          payer_name: string | null
+          payment_id: string | null
+          raw: Json | null
+          shortcode: string | null
+          status: string
+          tenant_id: string | null
+          trans_id: string
+          trans_time: string | null
+        }
+        Insert: {
+          amount: number
+          bill_ref?: string | null
+          created_at?: string
+          id?: string
+          match_method?: string | null
+          msisdn?: string | null
+          org_id: string
+          payer_name?: string | null
+          payment_id?: string | null
+          raw?: Json | null
+          shortcode?: string | null
+          status?: string
+          tenant_id?: string | null
+          trans_id: string
+          trans_time?: string | null
+        }
+        Update: {
+          amount?: number
+          bill_ref?: string | null
+          created_at?: string
+          id?: string
+          match_method?: string | null
+          msisdn?: string | null
+          org_id?: string
+          payer_name?: string | null
+          payment_id?: string | null
+          raw?: Json | null
+          shortcode?: string | null
+          status?: string
+          tenant_id?: string | null
+          trans_id?: string
+          trans_time?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "c2b_transactions_org_id_fkey"
+            columns: ["org_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "c2b_transactions_payment_id_fkey"
+            columns: ["payment_id"]
+            isOneToOne: false
+            referencedRelation: "payments"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "c2b_transactions_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       clients: {
         Row: {
           created_at: string
@@ -1997,6 +2120,7 @@ export type Database = {
       }
       tenants: {
         Row: {
+          account_no: string
           created_at: string
           email: string | null
           emergency_contact: string | null
@@ -2007,6 +2131,7 @@ export type Database = {
           phone: string
         }
         Insert: {
+          account_no?: string
           created_at?: string
           email?: string | null
           emergency_contact?: string | null
@@ -2017,6 +2142,7 @@ export type Database = {
           phone: string
         }
         Update: {
+          account_no?: string
           created_at?: string
           email?: string | null
           emergency_contact?: string | null

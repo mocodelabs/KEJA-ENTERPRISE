@@ -111,7 +111,7 @@ export default async function TenantProfilePage({
 
   return (
     <div>
-      <PageHeader title={tenant.full_name} description={tenant.phone} />
+      <PageHeader title={tenant.full_name} description={`${tenant.phone} · Paybill account no. ${tenant.account_no}`} />
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <Card>

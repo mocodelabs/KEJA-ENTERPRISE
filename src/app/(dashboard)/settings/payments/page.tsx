@@ -1,5 +1,7 @@
-import { headers } from 'next/headers'
 import { requireActiveOrg } from '@/lib/session'
+import { isPublicHttps, publicBaseUrl } from '@/lib/publicUrl'
+import { readDarajaC2bConfig, parseEnvironment } from '@/lib/services/darajaC2b'
+import { C2bRegistration, type C2bRegistrationInfo } from '@/components/settings/c2b-registration'
 import { PageHeader } from '@/components/dashboard/page-header'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { SettingsTabs } from '@/components/settings/settings-tabs'
@@ -19,10 +21,7 @@ export default async function PaymentGatewaySettingsPage() {
     .eq('org_id', active.org_id)
     .order('created_at', { ascending: true })
 
-  const headersList = await headers()
-  const host = headersList.get('host') ?? 'your-app-domain.com'
-  const proto = headersList.get('x-forwarded-proto') ?? (host.startsWith('localhost') ? 'http' : 'https')
-  const origin = `${proto}://${host}`
+  const origin = await publicBaseUrl()
   // Only owners/admins can read the secret (row-level security), so everyone else just sees a notice.
   const { data: webhookSecret } = await supabase
     .from('org_webhook_secrets')
@@ -31,6 +30,35 @@ export default async function PaymentGatewaySettingsPage() {
     .maybeSingle()
   const webhookBase = webhookSecret ? `${origin}/api/webhooks` : null
   const hasMpesaGateway = (gateways ?? []).some((g) => g.provider === 'mpesa_paybill' || g.provider === 'mpesa_till')
+
+  // Safaricom (C2B) registration: one card per Paybill/Till gateway, only for people who can see the secret.
+  const c2bInfos: C2bRegistrationInfo[] = []
+  if (webhookSecret) {
+    const [{ data: registrations }, { data: tenantRows }] = await Promise.all([
+      supabase.from('c2b_registrations').select('*').eq('org_id', active.org_id).order('created_at', { ascending: false }).limit(20),
+      supabase.from('tenants').select('account_no, full_name').eq('org_id', active.org_id).order('account_no').limit(200),
+    ])
+    for (const gw of gateways ?? []) {
+      if (gw.provider !== 'mpesa_paybill' && gw.provider !== 'mpesa_till') continue
+      const config = (gw.config as Record<string, unknown>) ?? {}
+      const parsed = readDarajaC2bConfig(gw.provider, config)
+      const shortcode = String(config.paybill_number ?? config.till_number ?? '')
+      c2bInfos.push({
+        gatewayId: gw.id,
+        label: gw.provider === 'mpesa_till' ? 'M-Pesa Till' : 'M-Pesa Paybill',
+        shortcode,
+        environment: parseEnvironment(config.environment),
+        isActive: gw.is_active,
+        missing: parsed.missing ?? [],
+        publicHttps: isPublicHttps(origin),
+        last: (() => {
+          const row = (registrations ?? []).find((r) => r.shortcode === shortcode)
+          return row ? { ...row, status: row.status === 'registered' ? ('registered' as const) : ('failed' as const) } : null
+        })(),
+        tenants: (tenantRows ?? []).map((t) => ({ account_no: t.account_no, name: t.full_name })),
+      })
+    }
+  }
   const hasBankGateway = (gateways ?? []).some((g) => g.provider === 'bank_account')
 
   const existing: Partial<
@@ -72,6 +100,24 @@ export default async function PaymentGatewaySettingsPage() {
           </CardContent>
         </Card>
       </div>
+
+      {c2bInfos.length > 0 && (
+        <Card className="mt-6">
+          <CardHeader>
+            <CardTitle>Connect to Safaricom (automatic Paybill payments)</CardTitle>
+            <CardDescription>
+              Tell Safaricom where to send each payment, using the Daraja keys you saved above. Do this once per
+              environment: first in the sandbox to test, then again in production with your live keys. Tenants quote
+              their <b>account number</b> (shown on their tenant page) when paying your Paybill.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-4">
+            {c2bInfos.map((info) => (
+              <C2bRegistration key={info.gatewayId} info={info} />
+            ))}
+          </CardContent>
+        </Card>
+      )}
 
       <Card className="mt-6">
         <CardHeader>

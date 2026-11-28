@@ -108,7 +108,7 @@ export async function sendToTenants(
 
   let sent = 0
   for (const tenant of tenants ?? []) {
-    const body = renderTemplate(messageBody, { tenant_name: tenant.full_name })
+    const body = renderTemplate(messageBody, { tenant_name: tenant.full_name, account_no: tenant.account_no })
 
     const result = await logMessage(supabase, {
       orgId: active.org_id,

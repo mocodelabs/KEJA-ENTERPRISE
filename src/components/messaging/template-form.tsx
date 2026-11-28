@@ -45,7 +45,7 @@ export function TemplateForm() {
         />
         <p className="text-xs text-slate-400">
           Tokens: {'{{tenant_name}}'} {'{{amount}}'} {'{{balance}}'} {'{{due_date}}'} {'{{property_name}}'}{' '}
-          {'{{unit_no}}'} {'{{receipt_no}}'} {'{{period}}'} {'{{message}}'}
+          {'{{unit_no}}'} {'{{account_no}}'} {'{{receipt_no}}'} {'{{period}}'} {'{{message}}'}
         </p>
       </div>
       {state?.error && <p className="text-sm text-red-600">{state.error}</p>}

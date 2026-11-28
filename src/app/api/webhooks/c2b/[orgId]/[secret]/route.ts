@@ -1,42 +1,27 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { verifyOrgWebhookSecret, webhookNotFound, webhookNotConfigured } from '@/lib/webhookAuth'
-import {
-  recordPaymentAndSendReceipt,
-  findTenantByPhone,
-  findOldestOpenInvoiceForTenant,
-} from '@/lib/services/paymentsService'
+import { recordPaymentAndSendReceipt, findOldestOpenInvoiceForTenant } from '@/lib/services/paymentsService'
+import { matchC2bPayer, type C2bLease } from '@/lib/services/c2bMatching'
+import type { TablesUpdate } from '@/lib/types/database'
 
 /**
- * Safaricom Daraja C2B "Confirmation" webhook — register this exact URL
- * (https://<your-domain>/api/webhooks/c2b/{orgId}/{secret}) via the C2B Register
- * URL API once you have live Daraja credentials. The {secret} segment is the
- * organisation's private webhook secret (Settings → Payment Gateways); a wrong or
- * missing secret gets a 404 before anything is read or recorded. Note Daraja rejects
- * callback URLs containing words like "mpesa" or "safaricom", hence the neutral path.
- * https://developer.safaricom.co.ke/APIs/CustomerToBusinessRegisterURL
+ * Safaricom Daraja C2B "Confirmation" webhook. Register this exact URL with Safaricom from Settings → Payment
+ * Gateways ("Register with Safaricom"): https://<domain>/api/webhooks/c2b/{orgId}/{secret}. The {secret} is the
+ * organisation's private webhook secret; a wrong or missing one gets a 404 before anything is read or recorded.
+ * (Daraja rejects callback URLs containing words like "mpesa" or "safaricom", hence the neutral path.)
  *
- * Safaricom always POSTs this shape to the confirmation URL:
- * {
- *   "TransactionType": "Pay Bill",
- *   "TransID": "RKTQDM7W6S",
- *   "TransTime": "20191122063845",
- *   "TransAmount": "10",
- *   "BusinessShortCode": "600638",
- *   "BillRefNumber": "invoice008",
- *   "MSISDN": "254708374149",
- *   "FirstName": "John", "MiddleName": "", "LastName": "Doe"
- * }
- * and expects a 200 response with { "ResultCode": 0, "ResultDesc": "..." }
- * no matter what you do with it (returning a non-zero code or erroring
- * causes Safaricom to retry, so we always ack once the payload is parsed).
+ * Safaricom POSTs, for every payment:
+ * { "TransactionType": "Pay Bill", "TransID": "RKTQDM7W6S", "TransTime": "20191122063845", "TransAmount": "10",
+ *   "BusinessShortCode": "600638", "BillRefNumber": "1001", "MSISDN": "254708374149" | "<hashed>",
+ *   "FirstName": "John", "MiddleName": "", "LastName": "Doe" }
+ * and expects a 200 with { "ResultCode": 0, "ResultDesc": "..." } whatever we do with it (anything else makes
+ * Safaricom retry), so we always acknowledge once the payload is parsed.
  *
- * Matching strategy: the payer's phone (MSISDN) is matched against
- * `tenants.phone`, then the payment is applied to that tenant's oldest open
- * invoice. `BillRefNumber` (the "Account Number" the payer types in) is
- * stored as the payment reference for manual reconciliation but isn't used
- * for matching yet — wire that in once tenants are given a stable account
- * reference (e.g. their unit number) to quote.
+ * Who paid: the "Account" the customer typed (BillRefNumber) is matched to a tenant's KEJA account number (or a
+ * unique unit number); the phone number is only a fallback because newer Safaricom versions hash it (see
+ * lib/services/c2bMatching.ts). Every payment is saved in c2b_transactions; ones we can't place on an open
+ * invoice are left there as "unmatched"/"no_invoice" for manual allocation on the Payments page, never dropped.
  */
 export async function POST(request: NextRequest, { params }: { params: Promise<{ orgId: string; secret: string }> }) {
   const { orgId, secret } = await params
@@ -48,14 +33,14 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const transId = body?.TransID ? String(body.TransID) : null
   const amount = body?.TransAmount ? Number(body.TransAmount) : null
   const msisdn = body?.MSISDN ? String(body.MSISDN) : null
+  const billRef = body?.BillRefNumber ? String(body.BillRefNumber) : null
   const shortCode = body?.BusinessShortCode ? String(body.BusinessShortCode) : null
 
-  if (!transId || !amount || !msisdn) {
+  if (!transId || !amount || Number.isNaN(amount)) {
     return NextResponse.json({ ResultCode: 1, ResultDesc: 'Rejected — unrecognized payload' })
   }
 
-  // Sanity check: only accept for an org with an active Paybill/Till gateway,
-  // and (when configured) matching the shortcode that paid in.
+  // Only accept for an org with an active Paybill/Till gateway, matching the shortcode that was paid.
   const { data: gateways } = await supabase
     .from('payment_gateways')
     .select('provider, config')
@@ -68,31 +53,68 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const configuredCode = String(config.paybill_number ?? config.till_number ?? '')
     return !shortCode || !configuredCode || configuredCode === shortCode
   })
-
   if (!gateway) {
     return NextResponse.json({ ResultCode: 1, ResultDesc: 'Rejected — no matching gateway configured' })
   }
 
   // Idempotency: Safaricom retries confirmations that don't succeed fast enough.
   const { data: existing } = await supabase
-    .from('payments')
-    .select('id')
+    .from('c2b_transactions')
+    .select('id, status')
     .eq('org_id', orgId)
-    .eq('reference', transId)
+    .eq('trans_id', transId)
     .maybeSingle()
-  if (existing) {
+  if (existing && existing.status !== 'received') {
     return NextResponse.json({ ResultCode: 0, ResultDesc: 'Already processed' })
   }
 
-  const tenant = await findTenantByPhone(supabase, orgId, msisdn)
-  if (!tenant) {
-    console.warn(`[mpesa webhook] org ${orgId}: no tenant matches phone ${msisdn} (txn ${transId})`)
+  const payerName = [body?.FirstName, body?.MiddleName, body?.LastName].filter(Boolean).join(' ') || null
+  let logId = existing?.id
+  if (!logId) {
+    const { data: logged, error: logError } = await supabase
+      .from('c2b_transactions')
+      .insert({
+        org_id: orgId,
+        trans_id: transId,
+        trans_time: body?.TransTime ? String(body.TransTime) : null,
+        amount,
+        bill_ref: billRef,
+        msisdn,
+        payer_name: payerName,
+        shortcode: shortCode,
+        raw: body,
+      })
+      .select('id')
+      .single()
+    if (logError || !logged) {
+      console.error(`[c2b webhook] org ${orgId}: could not log txn ${transId}: ${logError?.message}`)
+      return NextResponse.json({ ResultCode: 0, ResultDesc: 'Accepted' })
+    }
+    logId = logged.id
+  }
+
+  const setStatus = (patch: TablesUpdate<'c2b_transactions'>) => supabase.from('c2b_transactions').update(patch).eq('id', logId!)
+
+  const [{ data: tenants }, { data: leases }] = await Promise.all([
+    supabase.from('tenants').select('id, phone, account_no').eq('org_id', orgId),
+    supabase.from('leases').select('tenant_id, unit:units(unit_no)').eq('org_id', orgId).eq('status', 'active'),
+  ])
+  const activeLeases: C2bLease[] = (leases ?? []).map((l) => ({
+    tenant_id: l.tenant_id,
+    unit_no: (l.unit as { unit_no: string } | null)?.unit_no ?? null,
+  }))
+
+  const match = matchC2bPayer({ tenants: tenants ?? [], activeLeases, billRef, msisdn })
+  if (!match) {
+    console.warn(`[c2b webhook] org ${orgId}: no tenant matches account "${billRef}" (txn ${transId})`)
+    await setStatus({ status: 'unmatched' })
     return NextResponse.json({ ResultCode: 0, ResultDesc: 'Accepted' })
   }
 
-  const invoice = await findOldestOpenInvoiceForTenant(supabase, orgId, tenant.id)
+  const invoice = await findOldestOpenInvoiceForTenant(supabase, orgId, match.tenantId)
   if (!invoice) {
-    console.warn(`[mpesa webhook] org ${orgId}: tenant ${tenant.id} has no open invoice (txn ${transId})`)
+    console.warn(`[c2b webhook] org ${orgId}: tenant ${match.tenantId} has no open invoice (txn ${transId})`)
+    await setStatus({ status: 'no_invoice', tenant_id: match.tenantId, match_method: match.method })
     return NextResponse.json({ ResultCode: 0, ResultDesc: 'Accepted' })
   }
 
@@ -104,9 +126,12 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     reference: transId,
   })
 
-  if (result.error) {
-    console.error(`[mpesa webhook] org ${orgId}: failed to record payment for txn ${transId}: ${result.error}`)
+  if (result.error || !result.payment) {
+    console.error(`[c2b webhook] org ${orgId}: failed to record payment for txn ${transId}: ${result.error}`)
+    // Left as "received": a retry from Safaricom will try again, and it's visible if it never succeeds.
+    return NextResponse.json({ ResultCode: 0, ResultDesc: 'Accepted' })
   }
 
+  await setStatus({ status: 'matched', tenant_id: match.tenantId, payment_id: result.payment.id, match_method: match.method })
   return NextResponse.json({ ResultCode: 0, ResultDesc: 'Accepted' })
 }

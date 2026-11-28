@@ -61,6 +61,7 @@ export async function recordPaymentAndSendReceipt(
         property_name: invoice.lease.unit?.property?.name ?? '',
         unit_no: invoice.lease.unit?.unit_no ?? '',
         receipt_no: receipt.receipt_no,
+        account_no: invoice.lease.tenant.account_no,
       }
     )
 

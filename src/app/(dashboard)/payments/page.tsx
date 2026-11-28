@@ -1,6 +1,6 @@
 import { requireActiveOrg } from '@/lib/session'
 import { PageHeader } from '@/components/dashboard/page-header'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import {
   Table,
   TableHeader,
@@ -11,6 +11,7 @@ import {
   TableEmpty,
 } from '@/components/ui/table'
 import { PaymentForm } from '@/components/payments/payment-form'
+import { UnallocatedPayments, type UnallocatedPayment } from '@/components/payments/unallocated-payments'
 import { Pagination } from '@/components/dashboard/pagination'
 import { formatMoney, formatDate } from '@/lib/utils'
 import { parsePage, getPageRange, getTotalPages } from '@/lib/pagination'
@@ -25,7 +26,7 @@ export default async function PaymentsPage({
   const page = parsePage((await searchParams).page)
   const [from, to] = getPageRange(page)
 
-  const [{ data: openInvoices }, { data: payments, count }] = await Promise.all([
+  const [{ data: openInvoices }, { data: payments, count }, { data: unallocated }] = await Promise.all([
     supabase
       .from('invoices')
       .select('id, total_amount, amount_paid, lease:leases(tenant:tenants(full_name), unit:units(unit_no))')
@@ -39,6 +40,14 @@ export default async function PaymentsPage({
       .eq('org_id', active.org_id)
       .order('paid_at', { ascending: false })
       .range(from, to),
+    // M-Pesa payments that arrived but couldn't be placed on an invoice automatically (RLS limits who sees them).
+    supabase
+      .from('c2b_transactions')
+      .select('id, trans_id, amount, bill_ref, payer_name, status, created_at')
+      .eq('org_id', active.org_id)
+      .in('status', ['unmatched', 'no_invoice'])
+      .order('created_at', { ascending: false })
+      .limit(50),
   ])
 
   const invoiceOptions = (openInvoices ?? []).map((inv) => ({
@@ -53,6 +62,25 @@ export default async function PaymentsPage({
   return (
     <div>
       <PageHeader title="Payments" description="All payments received across your properties." />
+
+      {(unallocated ?? []).length > 0 && (
+        <Card className="mb-6 border-amber-300">
+          <CardHeader>
+            <CardTitle>Unallocated M-Pesa payments ({unallocated!.length})</CardTitle>
+            <CardDescription>
+              These payments reached your Paybill but KEJA couldn&apos;t tell which tenant or invoice they belong to (usually a
+              mistyped account number). Pick the right invoice and the payment is recorded with a receipt.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <UnallocatedPayments
+              transactions={unallocated as unknown as UnallocatedPayment[]}
+              invoices={invoiceOptions.map(({ id, label }) => ({ id, label }))}
+              currency={currency}
+            />
+          </CardContent>
+        </Card>
+      )}
 
       <Card className="mb-6">
         <CardHeader>

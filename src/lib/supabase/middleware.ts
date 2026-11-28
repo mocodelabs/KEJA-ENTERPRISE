@@ -45,6 +45,7 @@ export async function updateSession(request: NextRequest) {
     // because Daraja rejects callback URLs containing them.
     path.startsWith('/api/webhooks/platform-billing/') ||
     path.startsWith('/api/webhooks/c2b/') ||
+    path.startsWith('/api/webhooks/c2b-validate/') ||
     path.startsWith('/api/webhooks/bank/') ||
     // Daily job that sends billing notifications; the route itself requires the CRON_SECRET bearer token.
     path === '/api/cron/billing-notifications'

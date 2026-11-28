@@ -20,7 +20,7 @@ export async function generateInvoicesForPeriod(
 ) {
   const { data: leases } = await supabase
     .from('leases')
-    .select('*, tenant:tenants(id, full_name, phone), unit:units(id, unit_no, rent_amount, property:properties(name))')
+    .select('*, tenant:tenants(id, full_name, phone, account_no), unit:units(id, unit_no, rent_amount, property:properties(name))')
     .eq('org_id', orgId)
     .eq('status', 'active')
 
@@ -233,7 +233,7 @@ async function sendTemplatedMessage(
   supabase: DB,
   orgId: string,
   templateType: 'invoice_issued' | 'rent_due' | 'partial_reminder' | 'penalty',
-  tenant: { id: string; full_name: string; phone: string },
+  tenant: { id: string; full_name: string; phone: string; account_no?: string },
   lease: { unit?: { unit_no: string; property?: { name: string } | null } | null },
   invoice: { due_date: string },
   balance: number,
@@ -254,6 +254,7 @@ async function sendTemplatedMessage(
     due_date: invoice.due_date,
     property_name: lease.unit?.property?.name ?? '',
     unit_no: lease.unit?.unit_no ?? '',
+    account_no: tenant.account_no ?? '',
     ...extraTokens,
   })
 

@@ -35,10 +35,10 @@ export const PAYMENT_PROVIDERS: PaymentProviderMeta[] = [
     label: 'M-Pesa Paybill',
     needsApiKeys: false,
     description:
-      'Tenants pay to your Paybill manually — works with just the number below. Add Daraja API keys too if you want automated STK Push or C2B registration later.',
+      'Tenants pay to your Paybill manually — works with just the number below. Add your Daraja keys to have payments recorded automatically: tenants type their KEJA account number (on their tenant page) as the Paybill account.',
     fields: [
       { key: 'paybill_number', label: 'Paybill number' },
-      { key: 'account_note', label: 'Account number format', placeholder: 'e.g. tenant phone number' },
+      { key: 'account_note', label: 'Account number instructions (optional)', placeholder: 'e.g. Use your KEJA account number' },
       { key: 'consumer_key', label: 'Daraja Consumer key (optional)', secret: true },
       { key: 'consumer_secret', label: 'Daraja Consumer secret (optional)', secret: true },
       { key: 'passkey', label: 'Daraja Passkey (optional)', secret: true },
