@@ -10,7 +10,7 @@ export type Database = {
   // Allows to automatically instantiate createClient with right options
   // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
   __InternalSupabase: {
-    PostgrestVersion: "14.5"
+    PostgrestVersion: "14.15"
   }
   public: {
     Tables: {
@@ -1018,6 +1018,7 @@ export type Database = {
       }
       organizations: {
         Row: {
+          billing_exempt: boolean
           created_at: string
           currency: string
           default_commission_rate: number
@@ -1028,6 +1029,7 @@ export type Database = {
           owner_national_id: string | null
         }
         Insert: {
+          billing_exempt?: boolean
           created_at?: string
           currency?: string
           default_commission_rate?: number
@@ -1038,6 +1040,7 @@ export type Database = {
           owner_national_id?: string | null
         }
         Update: {
+          billing_exempt?: boolean
           created_at?: string
           currency?: string
           default_commission_rate?: number
@@ -1285,6 +1288,161 @@ export type Database = {
             columns: ["property_id"]
             isOneToOne: false
             referencedRelation: "properties"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      platform_billing_settings: {
+        Row: {
+          billing_starts_on: string
+          id: boolean
+          invoice_due_days: number
+          manager_rate_per_tenant: number
+          owner_rate_per_tenant: number
+          suspend_after_days: number
+          updated_at: string
+        }
+        Insert: {
+          billing_starts_on?: string
+          id?: boolean
+          invoice_due_days?: number
+          manager_rate_per_tenant?: number
+          owner_rate_per_tenant?: number
+          suspend_after_days?: number
+          updated_at?: string
+        }
+        Update: {
+          billing_starts_on?: string
+          id?: boolean
+          invoice_due_days?: number
+          manager_rate_per_tenant?: number
+          owner_rate_per_tenant?: number
+          suspend_after_days?: number
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      platform_invoices: {
+        Row: {
+          amount: number
+          due_date: string
+          id: string
+          invoice_no: string
+          issued_at: string
+          org_id: string
+          paid_at: string | null
+          paid_receipt: string | null
+          period_end: string
+          period_start: string
+          rate_per_tenant: number
+          status: string
+          tenant_count: number
+        }
+        Insert: {
+          amount: number
+          due_date: string
+          id?: string
+          invoice_no: string
+          issued_at?: string
+          org_id: string
+          paid_at?: string | null
+          paid_receipt?: string | null
+          period_end: string
+          period_start: string
+          rate_per_tenant: number
+          status?: string
+          tenant_count: number
+        }
+        Update: {
+          amount?: number
+          due_date?: string
+          id?: string
+          invoice_no?: string
+          issued_at?: string
+          org_id?: string
+          paid_at?: string | null
+          paid_receipt?: string | null
+          period_end?: string
+          period_start?: string
+          rate_per_tenant?: number
+          status?: string
+          tenant_count?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "platform_invoices_org_id_fkey"
+            columns: ["org_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      platform_payment_attempts: {
+        Row: {
+          amount: number
+          callback_token: string
+          checkout_request_id: string | null
+          completed_at: string | null
+          created_at: string
+          id: string
+          invoice_id: string
+          merchant_request_id: string | null
+          mpesa_receipt: string | null
+          org_id: string
+          phone: string
+          provider: string
+          result_code: number | null
+          result_desc: string | null
+          status: string
+        }
+        Insert: {
+          amount: number
+          callback_token: string
+          checkout_request_id?: string | null
+          completed_at?: string | null
+          created_at?: string
+          id?: string
+          invoice_id: string
+          merchant_request_id?: string | null
+          mpesa_receipt?: string | null
+          org_id: string
+          phone: string
+          provider: string
+          result_code?: number | null
+          result_desc?: string | null
+          status?: string
+        }
+        Update: {
+          amount?: number
+          callback_token?: string
+          checkout_request_id?: string | null
+          completed_at?: string | null
+          created_at?: string
+          id?: string
+          invoice_id?: string
+          merchant_request_id?: string | null
+          mpesa_receipt?: string | null
+          org_id?: string
+          phone?: string
+          provider?: string
+          result_code?: number | null
+          result_desc?: string | null
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "platform_payment_attempts_invoice_id_fkey"
+            columns: ["invoice_id"]
+            isOneToOne: false
+            referencedRelation: "platform_invoices"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "platform_payment_attempts_org_id_fkey"
+            columns: ["org_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
             referencedColumns: ["id"]
           },
         ]
@@ -1857,23 +2015,20 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      create_organization:
-        | {
-            Args: {
-              org_kind: Database["public"]["Enums"]["org_type"]
-              org_name: string
-            }
-            Returns: string
-          }
-        | {
-            Args: {
-              org_kind: Database["public"]["Enums"]["org_type"]
-              org_name: string
-              p_owner_kra_pin?: string
-              p_owner_national_id?: string
-            }
-            Returns: string
-          }
+      create_organization: {
+        Args: {
+          org_kind: Database["public"]["Enums"]["org_type"]
+          org_name: string
+          p_owner_kra_pin?: string
+          p_owner_national_id?: string
+        }
+        Returns: string
+      }
+      generate_platform_invoices: {
+        Args: { p_period_start?: string }
+        Returns: number
+      }
+      get_org_billing_status: { Args: { p_org_id: string }; Returns: Json }
       has_org_role: {
         Args: {
           allowed_roles: Database["public"]["Enums"]["member_role"][]
@@ -1882,6 +2037,36 @@ export type Database = {
         Returns: boolean
       }
       is_org_member: { Args: { target_org_id: string }; Returns: boolean }
+      org_is_suspended: { Args: { p_org_id: string }; Returns: boolean }
+      platform_apply_mpesa_callback: {
+        Args: { p_payload: Json; p_token: string }
+        Returns: string
+      }
+      platform_attach_checkout: {
+        Args: {
+          p_attempt_id: string
+          p_checkout_request_id: string
+          p_merchant_request_id: string
+        }
+        Returns: undefined
+      }
+      platform_attempt_status: {
+        Args: { p_attempt_id: string; p_org_id: string }
+        Returns: Json
+      }
+      platform_begin_payment: {
+        Args: {
+          p_invoice_id: string
+          p_org_id: string
+          p_phone: string
+          p_provider: string
+        }
+        Returns: Json
+      }
+      platform_fail_attempt: {
+        Args: { p_attempt_id: string; p_desc: string }
+        Returns: undefined
+      }
       post_commission_reconciliation_entry: {
         Args: {
           p_ledger: Database["public"]["Tables"]["commission_ledger"]["Row"]
@@ -1921,6 +2106,7 @@ export type Database = {
         Args: { p_run: Database["public"]["Tables"]["payroll_runs"]["Row"] }
         Returns: undefined
       }
+      reset_demo_data: { Args: never; Returns: string }
       reverse_latest_entry: {
         Args: { p_memo: string; p_source_id: string; p_source_type: string }
         Returns: undefined
@@ -1932,6 +2118,7 @@ export type Database = {
         }
         Returns: undefined
       }
+      seed_demo_data: { Args: { p_org_id: string }; Returns: undefined }
     }
     Enums: {
       account_type: "asset" | "liability" | "equity" | "income" | "expense"

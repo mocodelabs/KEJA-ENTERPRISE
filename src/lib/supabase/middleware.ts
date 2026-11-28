@@ -37,7 +37,13 @@ export async function updateSession(request: NextRequest) {
     path === '/brochure' ||
     path.startsWith('/brochure/') ||
     path === '/demo' ||
-    path.startsWith('/demo/')
+    path.startsWith('/demo/') ||
+    // Safaricom's STK Push callback for KEJA's own bill: server-to-server, so there is no user session.
+    // The route authenticates the call with an unguessable per-payment token (see the route and
+    // platform_apply_mpesa_callback). The per-organisation tenant-payment webhooks are deliberately NOT
+    // listed: they accept any caller who knows an organisation's id, so they stay behind login until
+    // they have a secret of their own.
+    path.startsWith('/api/webhooks/platform-mpesa/')
 
   if (!user && !isPublicRoute) {
     const url = request.nextUrl.clone()

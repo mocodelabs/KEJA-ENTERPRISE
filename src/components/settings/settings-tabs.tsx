@@ -7,6 +7,7 @@ import { cn } from '@/lib/utils'
 const TABS = [
   { href: '/settings/profile', label: 'Profile' },
   { href: '/settings/org', label: 'Organization' },
+  { href: '/settings/billing', label: 'Billing' },
   { href: '/settings/payments', label: 'Payment Gateways' },
   { href: '/settings/sms', label: 'SMS Gateway' },
   { href: '/settings/whatsapp', label: 'WhatsApp Gateway' },
